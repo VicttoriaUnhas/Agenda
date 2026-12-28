@@ -216,7 +216,7 @@
       color: var(--muted);
     }
     .btn-cancel {
-      margin-top: 10px;
+      margin-top: 0;
       background: transparent;
       color: var(--terracotta-dark);
       border: 1px solid #d9b8b0;
@@ -298,17 +298,6 @@
     .btn-concluir:hover {
       background: var(--terracotta-dark);
       border-color: var(--terracotta-dark);
-    }
-    .btn-cancel {
-      margin-top: 0;
-      background: transparent;
-      color: var(--terracotta-dark);
-      border: 1px solid #d9b8b0;
-      border-radius: 999px;
-      padding: 6px 14px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
     }
     .tag-concluido {
       display: inline-block;
@@ -572,18 +561,14 @@
 
     async function cancelarAgendamento(chaveEncoded) {
       const chave = decodeURIComponent(chaveEncoded);
-      const confirmar = confirm("Tem certeza que deseja cancelar este agendamento?");
+      const confirmar = confirm("Tem certeza que deseja cancelar e apagar este agendamento da planilha?");
       if (!confirmar) return;
 
       salvarListaLocal(CANCELADOS_LOCAL_KEY, chave);
 
-      const partes = chave.split("|");
       const payload = {
-        action: "cancel",
-        nome: partes[0] || "",
-        data: partes[1] || "",
-        horario: partes[2] || "",
-        status: "Cancelado"
+        action: "delete",
+        id: chave
       };
 
       if (SCRIPT_URL && SCRIPT_URL !== "COLE_SUA_URL_AQUI") {
@@ -595,10 +580,11 @@
             body: JSON.stringify(payload)
           });
         } catch (err) {
-          console.error("Erro ao sincronizar cancelamento:", err);
+          console.error("Erro ao sincronizar exclusão:", err);
         }
       }
 
+      todosAgendamentos = todosAgendamentos.filter(item => item.id !== chave);
       renderizar();
     }
 
