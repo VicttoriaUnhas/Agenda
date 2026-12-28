@@ -418,14 +418,14 @@
         <button type="button" class="tab-btn" id="tab-historico" onclick="mudarAba('historico')">Histórico de Atendimentos</button>
       </div>
 
-      <div id="historico-controls" class="bulk-actions">
+      <div id="selecao-controls" class="bulk-actions">
         <button type="button" class="btn-outline" id="btn-modo-selecao" onclick="alternarModoSelecao()">Selecionar</button>
         <div id="selecao-opcoes" class="bulk-actions">
           <label class="select-check-wrap">
-            <input type="checkbox" id="selecionar-todos-hist" onchange="alternarSelecionarTodos(this.checked)" />
+            <input type="checkbox" id="selecionar-todos-visiveis" onchange="alternarSelecionarTodos(this.checked)" />
             Todos
           </label>
-          <button type="button" class="btn-danger" id="btn-excluir-selecionados" onclick="excluirSelecionadosHistorico()" disabled>
+          <button type="button" class="btn-danger" id="btn-excluir-selecionados" onclick="excluirSelecionados()" disabled>
             Excluir selecionados (0)
           </button>
         </div>
@@ -456,9 +456,9 @@
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwGMMp9GTRAlt0oeQXIYATMH-KAPKHzKciquFl_ZHMxeiFkc7HfiTD2nmaKyk616TW61Q/exec";
     let todosAgendamentos = [];
     let abaAtual = "agenda";
-    let modoSelecaoHistorico = false;
-    let selecionadosHistorico = new Set();
-    let chavesVisiveisHistorico = [];
+    let modoSelecao = false;
+    let selecionados = new Set();
+    let chavesVisiveis = [];
 
     const CANCELADOS_LOCAL_KEY = "victtoria_cancelados_v1";
     const CONCLUIDOS_LOCAL_KEY = "victtoria_concluidos_v1";
@@ -485,39 +485,41 @@
       localStorage.setItem(storageKey, JSON.stringify(filtrados));
     }
 
-    function atualizarBarraHistorico() {
-      const controls = document.getElementById("historico-controls");
+    function atualizarBarraSelecao() {
+      const mostrarCancelados = document.getElementById("mostrar-cancelados")?.checked;
+      const controls = document.getElementById("selecao-controls");
       const btnModo = document.getElementById("btn-modo-selecao");
       const opcoes = document.getElementById("selecao-opcoes");
       const btnExcluir = document.getElementById("btn-excluir-selecionados");
-      const checkTodos = document.getElementById("selecionar-todos-hist");
+      const checkTodos = document.getElementById("selecionar-todos-visiveis");
 
-      if (abaAtual !== "historico") {
+      const podeSelecionar = abaAtual === "historico" || Boolean(mostrarCancelados);
+      if (!podeSelecionar) {
         controls.classList.remove("visible");
-        modoSelecaoHistorico = false;
-        selecionadosHistorico.clear();
+        modoSelecao = false;
+        selecionados.clear();
         return;
       }
 
       controls.classList.add("visible");
-      btnModo.textContent = modoSelecaoHistorico ? "Cancelar seleção" : "Selecionar";
-      btnModo.classList.toggle("active", modoSelecaoHistorico);
-      opcoes.classList.toggle("visible", modoSelecaoHistorico);
+      btnModo.textContent = modoSelecao ? "Cancelar seleção" : "Selecionar";
+      btnModo.classList.toggle("active", modoSelecao);
+      opcoes.classList.toggle("visible", modoSelecao);
 
-      const qtd = selecionadosHistorico.size;
+      const qtd = selecionados.size;
       btnExcluir.textContent = `Excluir selecionados (${qtd})`;
       btnExcluir.disabled = qtd === 0;
 
       if (checkTodos) {
-        checkTodos.checked = chavesVisiveisHistorico.length > 0 &&
-          chavesVisiveisHistorico.every(k => selecionadosHistorico.has(k));
+        checkTodos.checked = chavesVisiveis.length > 0 &&
+          chavesVisiveis.every(k => selecionados.has(k));
       }
     }
 
     function alternarModoSelecao() {
-      modoSelecaoHistorico = !modoSelecaoHistorico;
-      if (!modoSelecaoHistorico) {
-        selecionadosHistorico.clear();
+      modoSelecao = !modoSelecao;
+      if (!modoSelecao) {
+        selecionados.clear();
       }
       renderizar();
     }
@@ -525,18 +527,18 @@
     function alternarItemSelecionado(chaveEncoded, marcado) {
       const chave = decodeURIComponent(chaveEncoded);
       if (marcado) {
-        selecionadosHistorico.add(chave);
+        selecionados.add(chave);
       } else {
-        selecionadosHistorico.delete(chave);
+        selecionados.delete(chave);
       }
       renderizar();
     }
 
     function alternarSelecionarTodos(marcado) {
       if (marcado) {
-        chavesVisiveisHistorico.forEach(k => selecionadosHistorico.add(k));
+        chavesVisiveis.forEach(k => selecionados.add(k));
       } else {
-        selecionadosHistorico.clear();
+        selecionados.clear();
       }
       renderizar();
     }
@@ -545,10 +547,8 @@
       abaAtual = aba;
       document.getElementById("tab-agenda").classList.toggle("active", aba === "agenda");
       document.getElementById("tab-historico").classList.toggle("active", aba === "historico");
-      if (aba !== "historico") {
-        modoSelecaoHistorico = false;
-        selecionadosHistorico.clear();
-      }
+      modoSelecao = false;
+      selecionados.clear();
       renderizar();
     }
 
@@ -639,8 +639,8 @@
         : (mostrarCancelados ? enriquecidos.filter(x => !x.concluido) : ativos);
 
       const ordenados = visiveis.slice().reverse();
-      chavesVisiveisHistorico = abaAtual === "historico" ? ordenados.map(x => x.chave) : [];
-      atualizarBarraHistorico();
+      chavesVisiveis = (abaAtual === "historico" || mostrarCancelados) ? ordenados.map(x => x.chave) : [];
+      atualizarBarraSelecao();
 
       const listaEl = document.getElementById("lista");
       if (ordenados.length === 0) {
@@ -656,8 +656,8 @@
         const partesDom = domTexto.split(" - ");
         const enderecoExtra = item.endereco || (partesDom.length > 1 ? partesDom.slice(1).join(" - ") : "");
         const chaveEncoded = encodeURIComponent(chave);
-        const mostrarCheckbox = abaAtual === "historico" && modoSelecaoHistorico;
-        const estaSelecionado = mostrarCheckbox && selecionadosHistorico.has(chave);
+        const mostrarCheckbox = modoSelecao && (abaAtual === "historico" || cancelado);
+        const estaSelecionado = mostrarCheckbox && selecionados.has(chave);
 
         return `
         <div class="item ${cancelado ? "cancelado" : ""} ${concluido ? "concluido" : ""} ${estaSelecionado ? "selected" : ""}">
@@ -698,21 +698,21 @@
       }).join("");
     }
 
-    async function enviarDeleteScript(id) {
+    async function enviarPostScript(payload) {
       if (!SCRIPT_URL || SCRIPT_URL === "COLE_SUA_URL_AQUI") return;
       await fetch(SCRIPT_URL, {
         method: "POST",
         mode: "no-cors",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "delete", id })
+        body: JSON.stringify(payload)
       });
     }
 
-    async function excluirSelecionadosHistorico() {
-      const ids = Array.from(selecionadosHistorico);
+    async function excluirSelecionados() {
+      const ids = Array.from(selecionados);
       if (ids.length === 0) return;
 
-      const confirmar = confirm(`Deseja excluir permanentemente ${ids.length} item(ns) do histórico e da planilha?`);
+      const confirmar = confirm(`Deseja excluir permanentemente ${ids.length} item(ns) da agenda e da planilha?`);
       if (!confirmar) return;
 
       const btnExcluir = document.getElementById("btn-excluir-selecionados");
@@ -725,10 +725,10 @@
 
       for (const id of ids) {
         try {
-          await enviarDeleteScript(id);
+          await enviarPostScript({ action: "delete", id });
           await new Promise(r => setTimeout(r, 180));
         } catch (err) {
-          console.error("Erro ao excluir item do histórico:", id, err);
+          console.error("Erro ao excluir item:", id, err);
         }
       }
 
@@ -736,8 +736,8 @@
       removerListaLocal(CANCELADOS_LOCAL_KEY, idsSet);
       todosAgendamentos = todosAgendamentos.filter((item, idx) => !idsSet.has(chaveAgendamento(item, idx)));
 
-      selecionadosHistorico.clear();
-      modoSelecaoHistorico = false;
+      selecionados.clear();
+      modoSelecao = false;
       renderizar();
     }
 
@@ -745,26 +745,17 @@
       const chave = decodeURIComponent(chaveEncoded);
       salvarListaLocal(CONCLUIDOS_LOCAL_KEY, chave);
 
-      const payload = {
-        action: "complete",
-        id: chave,
-        status: "Concluído"
-      };
-
-      if (SCRIPT_URL && SCRIPT_URL !== "COLE_SUA_URL_AQUI") {
-        try {
-          await fetch(SCRIPT_URL, {
-            method: "POST",
-            mode: "no-cors",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-          });
-        } catch (err) {
-          console.error("Erro ao sincronizar conclusão:", err);
-        }
+      try {
+        await enviarPostScript({
+          action: "complete",
+          id: chave,
+          status: "Concluído"
+        });
+      } catch (err) {
+        console.error("Erro ao sincronizar conclusão:", err);
       }
 
-      const alvo = todosAgendamentos.find(item => item.id === chave);
+      const alvo = todosAgendamentos.find((item, idx) => chaveAgendamento(item, idx) === chave);
       if (alvo) alvo.status = "Concluído";
 
       renderizar();
@@ -772,20 +763,24 @@
 
     async function cancelarAgendamento(chaveEncoded) {
       const chave = decodeURIComponent(chaveEncoded);
-      const confirmar = confirm("Tem certeza que deseja cancelar e apagar este agendamento da planilha?");
+      const confirmar = confirm("Tem certeza que deseja cancelar este agendamento?");
       if (!confirmar) return;
 
       salvarListaLocal(CANCELADOS_LOCAL_KEY, chave);
 
-      if (SCRIPT_URL && SCRIPT_URL !== "COLE_SUA_URL_AQUI") {
-        try {
-          await enviarDeleteScript(chave);
-        } catch (err) {
-          console.error("Erro ao sincronizar exclusão:", err);
-        }
+      try {
+        await enviarPostScript({
+          action: "cancel",
+          id: chave,
+          status: "Cancelado"
+        });
+      } catch (err) {
+        console.error("Erro ao sincronizar cancelamento:", err);
       }
 
-      todosAgendamentos = todosAgendamentos.filter(item => item.id !== chave);
+      const alvo = todosAgendamentos.find((item, idx) => chaveAgendamento(item, idx) === chave);
+      if (alvo) alvo.status = "Cancelado";
+
       renderizar();
     }
 
