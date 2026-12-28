@@ -374,3 +374,422 @@
       background: #e3f0e5;
       color: #2f6b3a;
       font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .item.concluido {
+      background: #fcfdfb;
+      border-color: #d6e4d8;
+    }
+
+    @media (max-width: 680px) {
+      .stats { grid-template-columns: 1fr; }
+      .item-right { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">Victtoria <em>Unhas</em> — Agenda</div>
+      <button class="btn" onclick="carregarAgenda()">↻ Atualizar Agenda</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="top-bar">
+      <div>
+        <div class="kicker">Controle de Horários</div>
+        <h1>Agenda Virtual</h1>
+      </div>
+      <div class="filters">
+        <input type="text" id="busca" placeholder="Buscar por nome ou data..." oninput="renderizar()" />
+        <label class="check-cancelados">
+          <input type="checkbox" id="mostrar-cancelados" onchange="renderizar()" />
+          Mostrar cancelados
+        </label>
+      </div>
+    </div>
+
+    <div class="toolbar-row">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" id="tab-agenda" onclick="mudarAba('agenda')">Agenda Ativa</button>
+        <button type="button" class="tab-btn" id="tab-historico" onclick="mudarAba('historico')">Histórico de Atendimentos</button>
+      </div>
+
+      <div id="historico-controls" class="bulk-actions">
+        <button type="button" class="btn-outline" id="btn-modo-selecao" onclick="alternarModoSelecao()">Selecionar</button>
+        <div id="selecao-opcoes" class="bulk-actions">
+          <label class="select-check-wrap">
+            <input type="checkbox" id="selecionar-todos-hist" onchange="alternarSelecionarTodos(this.checked)" />
+            Todos
+          </label>
+          <button type="button" class="btn-danger" id="btn-excluir-selecionados" onclick="excluirSelecionadosHistorico()" disabled>
+            Excluir selecionados (0)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-card">
+        <span>Total de Agendamentos</span>
+        <strong id="stat-total">0</strong>
+      </div>
+      <div class="stat-card">
+        <span>Atendimentos a Domicílio</span>
+        <strong id="stat-domicilio">0</strong>
+      </div>
+      <div class="stat-card">
+        <span>Faturamento Estimado</span>
+        <strong id="stat-valor">R$ 0,00</strong>
+      </div>
+    </div>
+
+    <div id="lista" class="list">
+      <div class="empty">Carregando agendamentos...</div>
+    </div>
+  </main>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwGMMp9GTRAlt0oeQXIYATMH-KAPKHzKciquFl_ZHMxeiFkc7HfiTD2nmaKyk616TW61Q/exec";
+    let todosAgendamentos = [];
+    let abaAtual = "agenda";
+    let modoSelecaoHistorico = false;
+    let selecionadosHistorico = new Set();
+    let chavesVisiveisHistorico = [];
+
+    const CANCELADOS_LOCAL_KEY = "victtoria_cancelados_v1";
+    const CONCLUIDOS_LOCAL_KEY = "victtoria_concluidos_v1";
+
+    function lerListaLocal(chave) {
+      try {
+        return JSON.parse(localStorage.getItem(chave) || "[]");
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function salvarListaLocal(storageKey, valor) {
+      const atuais = lerListaLocal(storageKey);
+      if (!atuais.includes(valor)) {
+        atuais.push(valor);
+        localStorage.setItem(storageKey, JSON.stringify(atuais));
+      }
+    }
+
+    function removerListaLocal(storageKey, valoresSet) {
+      const atuais = lerListaLocal(storageKey);
+      const filtrados = atuais.filter(v => !valoresSet.has(v));
+      localStorage.setItem(storageKey, JSON.stringify(filtrados));
+    }
+
+    function atualizarBarraHistorico() {
+      const controls = document.getElementById("historico-controls");
+      const btnModo = document.getElementById("btn-modo-selecao");
+      const opcoes = document.getElementById("selecao-opcoes");
+      const btnExcluir = document.getElementById("btn-excluir-selecionados");
+      const checkTodos = document.getElementById("selecionar-todos-hist");
+
+      if (abaAtual !== "historico") {
+        controls.classList.remove("visible");
+        modoSelecaoHistorico = false;
+        selecionadosHistorico.clear();
+        return;
+      }
+
+      controls.classList.add("visible");
+      btnModo.textContent = modoSelecaoHistorico ? "Cancelar seleção" : "Selecionar";
+      btnModo.classList.toggle("active", modoSelecaoHistorico);
+      opcoes.classList.toggle("visible", modoSelecaoHistorico);
+
+      const qtd = selecionadosHistorico.size;
+      btnExcluir.textContent = `Excluir selecionados (${qtd})`;
+      btnExcluir.disabled = qtd === 0;
+
+      if (checkTodos) {
+        checkTodos.checked = chavesVisiveisHistorico.length > 0 &&
+          chavesVisiveisHistorico.every(k => selecionadosHistorico.has(k));
+      }
+    }
+
+    function alternarModoSelecao() {
+      modoSelecaoHistorico = !modoSelecaoHistorico;
+      if (!modoSelecaoHistorico) {
+        selecionadosHistorico.clear();
+      }
+      renderizar();
+    }
+
+    function alternarItemSelecionado(chaveEncoded, marcado) {
+      const chave = decodeURIComponent(chaveEncoded);
+      if (marcado) {
+        selecionadosHistorico.add(chave);
+      } else {
+        selecionadosHistorico.delete(chave);
+      }
+      renderizar();
+    }
+
+    function alternarSelecionarTodos(marcado) {
+      if (marcado) {
+        chavesVisiveisHistorico.forEach(k => selecionadosHistorico.add(k));
+      } else {
+        selecionadosHistorico.clear();
+      }
+      renderizar();
+    }
+
+    function mudarAba(aba) {
+      abaAtual = aba;
+      document.getElementById("tab-agenda").classList.toggle("active", aba === "agenda");
+      document.getElementById("tab-historico").classList.toggle("active", aba === "historico");
+      if (aba !== "historico") {
+        modoSelecaoHistorico = false;
+        selecionadosHistorico.clear();
+      }
+      renderizar();
+    }
+
+    function chaveAgendamento(item, idx) {
+      return item.id || `${item.nome || ""}|${item.data || ""}|${item.horario || ""}|${idx}`;
+    }
+
+    function extrairNumero(texto) {
+      if (!texto) return 0;
+      const limpo = String(texto).replace(/[^\d,]/g, "").replace(",", ".");
+      return parseFloat(limpo) || 0;
+    }
+
+    function formatarData(valor) {
+      if (!valor) return "--/--";
+      const str = String(valor).trim();
+      if (/^\d{2}\/\d{2}(\/\d{4})?$/.test(str)) return str;
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+      }
+      return str;
+    }
+
+    function formatarHorario(valor) {
+      if (!valor) return "--:--";
+      const str = String(valor).trim();
+      if (/^\d{1,2}:\d{2}$/.test(str)) return str;
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      }
+      return str;
+    }
+
+    async function carregarAgenda() {
+      const listaEl = document.getElementById("lista");
+      if (!SCRIPT_URL || SCRIPT_URL === "COLE_SUA_URL_AQUI") {
+        listaEl.innerHTML = `<div class="empty">Cole o URL do Google Apps Script na variável <strong>SCRIPT_URL</strong> dentro do código.</div>`;
+        return;
+      }
+
+      listaEl.innerHTML = `<div class="empty">Atualizando...</div>`;
+      try {
+        const res = await fetch(SCRIPT_URL);
+        todosAgendamentos = await res.json();
+        renderizar();
+      } catch (err) {
+        listaEl.innerHTML = `<div class="empty">Não foi possível carregar os agendamentos. Verifique o URL do Apps Script.</div>`;
+      }
+    }
+
+    function renderizar() {
+      const termo = document.getElementById("busca").value.toLowerCase().trim();
+      const filtrados = todosAgendamentos.filter(item =>
+        (item.nome || "").toLowerCase().includes(termo) ||
+        (item.data || "").toLowerCase().includes(termo) ||
+        (item.servico || "").toLowerCase().includes(termo)
+      );
+
+      const canceladosLocais = lerListaLocal(CANCELADOS_LOCAL_KEY);
+      const concluidosLocais = lerListaLocal(CONCLUIDOS_LOCAL_KEY);
+      const mostrarCancelados = document.getElementById("mostrar-cancelados")?.checked;
+
+      const enriquecidos = filtrados.map((item, idx) => {
+        const chave = chaveAgendamento(item, idx);
+        const statusStr = String(item.status || "").toLowerCase();
+        const cancelado = statusStr === "cancelado" || canceladosLocais.includes(chave);
+        const concluido = !cancelado && (statusStr === "concluído" || statusStr === "concluido" || concluidosLocais.includes(chave));
+        return { item, idx, chave, cancelado, concluido };
+      });
+
+      const ativos = enriquecidos.filter(x => !x.cancelado && !x.concluido);
+      const historico = enriquecidos.filter(x => x.concluido || (mostrarCancelados && x.cancelado));
+      const baseStats = abaAtual === "historico" ? enriquecidos.filter(x => x.concluido) : ativos;
+
+      document.getElementById("stat-total").textContent = baseStats.length;
+      const qtdDomicilio = baseStats.filter(x => String(x.item.domicilio || "").toLowerCase().startsWith("sim")).length;
+      document.getElementById("stat-domicilio").textContent = qtdDomicilio;
+      const soma = baseStats.reduce((acc, x) => acc + extrairNumero(x.item.total), 0);
+      document.getElementById("stat-valor").textContent = soma.toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+      });
+
+      const visiveis = abaAtual === "historico"
+        ? historico
+        : (mostrarCancelados ? enriquecidos.filter(x => !x.concluido) : ativos);
+
+      const ordenados = visiveis.slice().reverse();
+      chavesVisiveisHistorico = abaAtual === "historico" ? ordenados.map(x => x.chave) : [];
+      atualizarBarraHistorico();
+
+      const listaEl = document.getElementById("lista");
+      if (ordenados.length === 0) {
+        listaEl.innerHTML = abaAtual === "historico"
+          ? `<div class="empty">Nenhum atendimento no histórico ainda.</div>`
+          : `<div class="empty">Nenhum agendamento encontrado.</div>`;
+        return;
+      }
+
+      listaEl.innerHTML = ordenados.map(({ item, chave, cancelado, concluido }) => {
+        const domTexto = String(item.domicilio || "");
+        const ehDomicilio = domTexto.toLowerCase().startsWith("sim");
+        const partesDom = domTexto.split(" - ");
+        const enderecoExtra = item.endereco || (partesDom.length > 1 ? partesDom.slice(1).join(" - ") : "");
+        const chaveEncoded = encodeURIComponent(chave);
+        const mostrarCheckbox = abaAtual === "historico" && modoSelecaoHistorico;
+        const estaSelecionado = mostrarCheckbox && selecionadosHistorico.has(chave);
+
+        return `
+        <div class="item ${cancelado ? "cancelado" : ""} ${concluido ? "concluido" : ""} ${estaSelecionado ? "selected" : ""}">
+          <div class="item-left">
+            ${mostrarCheckbox ? `
+              <input
+                type="checkbox"
+                class="item-checkbox"
+                ${estaSelecionado ? "checked" : ""}
+                onchange="alternarItemSelecionado('${chaveEncoded}', this.checked)"
+                aria-label="Selecionar ${item.nome || "agendamento"}"
+              />
+            ` : ""}
+            <div class="date-badge">
+              <span class="d">${formatarData(item.data)}</span>
+              <span class="h">${formatarHorario(item.horario)}</span>
+            </div>
+            <div class="info">
+              <h3>${item.nome || "Cliente"}</h3>
+              <p>${item.servico || ""}${item.telefone ? " • " + item.telefone : ""}</p>
+              ${ehDomicilio ? `<span class="tag">Atendimento a domicílio</span>` : ""}
+              ${concluido ? `<span class="tag-concluido">Concluído</span>` : ""}
+              ${cancelado ? `<span class="tag-cancelado">Cancelado</span>` : ""}
+              ${enderecoExtra ? `<p style="margin-top:6px;">📍 ${enderecoExtra}</p>` : ""}
+            </div>
+          </div>
+          <div class="item-right">
+            <span class="price">${item.total || ""}</span>
+            ${(abaAtual === "agenda" && !cancelado && !concluido) ? `
+              <div class="actions-row">
+                <button type="button" class="btn-concluir" onclick="concluirAtendimento('${chaveEncoded}')">Concluir</button>
+                <button type="button" class="btn-cancel" onclick="cancelarAgendamento('${chaveEncoded}')">Cancelar</button>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      `;
+      }).join("");
+    }
+
+    async function enviarDeleteScript(id) {
+      if (!SCRIPT_URL || SCRIPT_URL === "COLE_SUA_URL_AQUI") return;
+      await fetch(SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id })
+      });
+    }
+
+    async function excluirSelecionadosHistorico() {
+      const ids = Array.from(selecionadosHistorico);
+      if (ids.length === 0) return;
+
+      const confirmar = confirm(`Deseja excluir permanentemente ${ids.length} item(ns) do histórico e da planilha?`);
+      if (!confirmar) return;
+
+      const btnExcluir = document.getElementById("btn-excluir-selecionados");
+      if (btnExcluir) {
+        btnExcluir.disabled = true;
+        btnExcluir.textContent = "Excluindo...";
+      }
+
+      const idsSet = new Set(ids);
+
+      for (const id of ids) {
+        try {
+          await enviarDeleteScript(id);
+          await new Promise(r => setTimeout(r, 180));
+        } catch (err) {
+          console.error("Erro ao excluir item do histórico:", id, err);
+        }
+      }
+
+      removerListaLocal(CONCLUIDOS_LOCAL_KEY, idsSet);
+      removerListaLocal(CANCELADOS_LOCAL_KEY, idsSet);
+      todosAgendamentos = todosAgendamentos.filter((item, idx) => !idsSet.has(chaveAgendamento(item, idx)));
+
+      selecionadosHistorico.clear();
+      modoSelecaoHistorico = false;
+      renderizar();
+    }
+
+    async function concluirAtendimento(chaveEncoded) {
+      const chave = decodeURIComponent(chaveEncoded);
+      salvarListaLocal(CONCLUIDOS_LOCAL_KEY, chave);
+
+      const payload = {
+        action: "complete",
+        id: chave,
+        status: "Concluído"
+      };
+
+      if (SCRIPT_URL && SCRIPT_URL !== "COLE_SUA_URL_AQUI") {
+        try {
+          await fetch(SCRIPT_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+        } catch (err) {
+          console.error("Erro ao sincronizar conclusão:", err);
+        }
+      }
+
+      const alvo = todosAgendamentos.find(item => item.id === chave);
+      if (alvo) alvo.status = "Concluído";
+
+      renderizar();
+    }
+
+    async function cancelarAgendamento(chaveEncoded) {
+      const chave = decodeURIComponent(chaveEncoded);
+      const confirmar = confirm("Tem certeza que deseja cancelar e apagar este agendamento da planilha?");
+      if (!confirmar) return;
+
+      salvarListaLocal(CANCELADOS_LOCAL_KEY, chave);
+
+      if (SCRIPT_URL && SCRIPT_URL !== "COLE_SUA_URL_AQUI") {
+        try {
+          await enviarDeleteScript(chave);
+        } catch (err) {
+          console.error("Erro ao sincronizar exclusão:", err);
+        }
+      }
+
+      todosAgendamentos = todosAgendamentos.filter(item => item.id !== chave);
+      renderizar();
+    }
+
+    carregarAgenda();
+  </script>
+</body>
+</html>
